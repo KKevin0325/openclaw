@@ -342,7 +342,7 @@ document.querySelector("openclaw-chat-pane.chat-pane-cache__pane--active")?.firs
   "not-observed";
 ```
 
-The check samples visible, persisted message bubbles in the selected conversation. `saved` means the displayed objects came from hydrated browser history; `live` means they came from Gateway history or a persisted message event. `mixed` means both were visible. `unknown` means the source was ambiguous or changed across the first rendering opportunity. `not-observed` means no qualifying observation was retained: for example, the conversation was empty, not presented, or the probe was unavailable before the first frame. This is not a timestamp or proof of the exact pixel scanout. A later refresh does not overwrite the result.
+The check samples visible, persisted message bubbles in the selected conversation. `saved` means the displayed objects came from hydrated browser history; `live` means they came from Gateway history or a persisted message event. `mixed` means both were visible. `unknown` means the source was ambiguous or changed across the first rendering opportunity. `not-observed` means no qualifying observation was retained: for example, the conversation was empty, not presented, or the probe was unavailable before the first frame. An enabled document starts the optional probe alongside the UI; connection and rendering do not wait for it. This is not an uninstrumented latency measurement or proof of the exact pixel scanout. A later refresh does not overwrite the result.
 
 Only the enable switch is kept in session storage. The result stays in page memory, contains no conversation or message identifiers, and is not sent anywhere. To turn it off:
 

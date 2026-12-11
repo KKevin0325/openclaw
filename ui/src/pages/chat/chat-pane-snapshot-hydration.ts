@@ -46,9 +46,7 @@ export abstract class ChatPaneSnapshotHydration extends ChatPaneReplyNavigation 
       }
       const cached = mergeStoredChatSessionSnapshot(cache, state, target, storedSnapshot);
       if (!requests.acceptedHistory && cached) {
-        if (storedSnapshot && storedSnapshot.messages === cached.messages) {
-          firstHistoryFrame?.record(storedSnapshot.messages, "saved");
-        }
+        firstHistoryFrame?.restored(storedSnapshot?.messages, cached.messages);
         applyChatCacheSnapshot(state, cached);
         cacheChatSessionSnapshot(cache, state, target, { ...cached, messages: state.chatMessages });
         this.syncSessionReactions();

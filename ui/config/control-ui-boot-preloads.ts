@@ -177,9 +177,17 @@ export function controlUiBootPreloadsPlugin(): Plugin {
           return html;
         }
         const assets = collectControlUiBootAssets(bundle);
+        let historyFrameAsset: string | undefined;
         const importedStyles = new Set<string>();
         for (const output of Object.values(bundle)) {
           if (output.type === "chunk") {
+            if (
+              output.facadeModuleId &&
+              controlUiBootManifestKey(output.facadeModuleId) ===
+                "ui/src/pages/chat/chat-first-history-frame.runtime.ts"
+            ) {
+              historyFrameAsset = output.fileName;
+            }
             for (const file of output.viteMetadata?.importedCss ?? []) {
               importedStyles.add(file);
             }
@@ -221,7 +229,15 @@ export function controlUiBootPreloadsPlugin(): Plugin {
         });
         // The Gateway activates only the requested route. CSS preloads fetch bytes
         // without changing the lazy stylesheet owner's cascade insertion order.
-        return { html, tags: templates };
+        return {
+          html: historyFrameAsset
+            ? html.replace(
+                "var historyFrameAsset = null;",
+                () => `var historyFrameAsset = ${JSON.stringify(historyFrameAsset)};`,
+              )
+            : html,
+          tags: templates,
+        };
       },
     },
   };

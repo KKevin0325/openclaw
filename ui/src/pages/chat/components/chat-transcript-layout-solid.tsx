@@ -321,9 +321,7 @@ export class ChatTranscriptRenderer {
   syncInitialPosition(): void {
     if (this.element && this.accepted) {
       this.element.style.visibility = this.accepted.initialPositionPending() ? "hidden" : "";
-      if (firstHistoryFrame && !this.element.style.visibility) {
-        firstHistoryFrame.observe(this.element, this.accepted.messageElements.elements);
-      }
+      firstHistoryFrame?.observe(this.element, this.accepted.messageElements.elements);
     }
   }
 

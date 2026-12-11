@@ -555,6 +555,39 @@ it("compresses small route boot modules while leaving deferred modules lazy", as
   await missingOutput(`${lazy.fileName}.br`);
 });
 
+it("makes the opt-in history probe addressable without preloading it", async () => {
+  const source = new JSDOM(await fs.readFile(uiPath("../index.html"), "utf8"));
+  const boot = Array.from(source.window.document.scripts).find((script) =>
+    script.textContent.includes("openclaw.inspectFirstHistoryFrame"),
+  );
+  assert.ok(boot);
+  await writeRoot(
+    "index.html",
+    `<html><head>${boot.outerHTML}</head><body><script type="module" src="./main.js"></script></body></html>`,
+  );
+  source.window.close();
+  const entry = uiPath("pages/chat/chat-first-history-frame.runtime.ts");
+  const config = createConfig();
+  await writeRoot("main.js", `globalThis.inspect = () => import(${JSON.stringify(entry)});`);
+  addModules(config, new Map([[entry, "globalThis.observed = true;"]]));
+  const built = await buildOutput(config);
+  const chunk = built.output.find((item) => item.type === "chunk" && item.facadeModuleId === entry);
+  assert.ok(chunk?.type === "chunk");
+  for (const route of [null, "chat", "new"] as const) {
+    const page = new JSDOM(selectControlUiRoutePreloads(built.html, route));
+    const document = page.window.document;
+    expect(
+      Array.from(document.scripts).find((script) =>
+        script.textContent.includes("openclaw.inspectFirstHistoryFrame"),
+      )?.textContent,
+    ).toContain(chunk.fileName);
+    expect(
+      document.querySelector(`script[src$="${chunk.fileName}"], link[href$="${chunk.fileName}"]`),
+    ).toBeNull();
+    page.window.close();
+  }
+});
+
 it.each(["login", "saved transcript", "attachment"] as const)(
   "prepares %s assets offline without preloading the wrong modules",
   async (kind) => {

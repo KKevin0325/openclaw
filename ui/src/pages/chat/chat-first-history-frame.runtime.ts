@@ -1,14 +1,12 @@
-type ChatPaneElement = HTMLElement & {
-  readonly ownsRouteComposer: boolean;
-  readonly presented: boolean;
-  readonly sessionKey: string;
-};
+import {
+  installFirstHistoryFrame,
+  type HistoryFrameSource as Source,
+  type HistoryFramePane as ChatPaneElement,
+  type HistoryFrameBubble as Bubble,
+} from "./chat-first-history-frame.ts";
 
-type Source = "saved" | "live" | "unknown" | "mixed";
-
-export function createFirstHistoryFrameProbe() {
+function createFirstHistoryFrameProbe() {
   const sources = new WeakMap<object, Source>();
-  type Bubble = { preparation: { message: unknown }; options: { sessionKey?: string } };
   const mounted = new WeakMap<Element, Bubble>();
   const scheduled = new WeakSet<HTMLElement>();
   const observations = new WeakMap<ChatPaneElement, { key: string; source: Source }>();
@@ -60,6 +58,11 @@ export function createFirstHistoryFrameProbe() {
     return observed;
   };
   return {
+    restored(messages: readonly unknown[] | undefined, adopted: readonly unknown[]) {
+      if (messages === adopted) {
+        this.record(adopted, "saved");
+      }
+    },
     record(messages: readonly unknown[], source: "live" | "saved") {
       for (const message of messages) {
         if (message && typeof message === "object") {
@@ -74,6 +77,7 @@ export function createFirstHistoryFrameProbe() {
     observe(root: HTMLElement, bubbles: ReadonlyMap<string, HTMLElement>) {
       const pane = selected(root);
       if (
+        root.style.visibility ||
         !pane ||
         !pane.sessionKey ||
         observations.get(pane)?.key === pane.sessionKey ||
@@ -103,11 +107,18 @@ export function createFirstHistoryFrameProbe() {
         });
       });
     },
-    read(pane: ChatPaneElement) {
-      const observation = observations.get(pane);
-      return observation && selected(pane) === pane && observation.key === pane.sessionKey
-        ? observation.source
-        : undefined;
+    attach(pane: ChatPaneElement) {
+      Object.defineProperty(pane, "firstHistoryFrame", {
+        configurable: true,
+        get() {
+          const observation = observations.get(pane);
+          return observation && selected(pane) === pane && observation.key === pane.sessionKey
+            ? observation.source
+            : undefined;
+        },
+      });
     },
   };
 }
+
+installFirstHistoryFrame(createFirstHistoryFrameProbe());

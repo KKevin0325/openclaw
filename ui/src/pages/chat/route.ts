@@ -10,12 +10,11 @@ import {
   resolveUiConfiguredMainKey,
 } from "../../lib/sessions/session-key.ts";
 import { preloadSessionMessageSubscriptions } from "../../lib/sessions/session-scoped-operations.ts";
-import { startFirstHistoryFrameProbe } from "./chat-first-history-frame.ts";
 import { PendingSessionCreate } from "./pending-session-create-lazy.ts";
 import { sessionRouteHints } from "./route-draft.ts";
 
-if (globalThis.document?.documentElement.hasAttribute("data-openclaw-boot-chat")) {
-  void startFirstHistoryFrameProbe();
+if (globalThis.document?.documentElement.hasAttribute("data-openclaw-inspect-history")) {
+  void import("./chat-first-history-frame.runtime.ts").catch(() => undefined);
 }
 
 function sessionPage(face: BoardFace) {
