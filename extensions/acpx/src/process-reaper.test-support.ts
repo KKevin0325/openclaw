@@ -2,16 +2,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isPidAlive, runExec } from "openclaw/plugin-sdk/process-runtime";
 import { afterEach, vi } from "vitest";
 
-const killProcessTreeMock = vi.hoisted(() => vi.fn());
+const signalProcessTreeMock = vi.hoisted(() => vi.fn());
 
 export function observeWorkerTermination() {
-  return killProcessTreeMock.mockClear();
+  return signalProcessTreeMock.mockClear();
 }
 
 vi.mock("openclaw/plugin-sdk/process-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/process-runtime")>()),
   runExec: vi.fn(),
-  killProcessTree: killProcessTreeMock,
+  signalProcessTree: signalProcessTreeMock,
   isPidAlive: vi.fn(() => true),
 }));
 

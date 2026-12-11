@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { createDeferred } from "openclaw/plugin-sdk/extension-shared";
 import { expect, it, vi } from "vitest";
-import { observeWorkerTermination } from "./process-reaper.test-support.js";
+import {
+  observeWorkerTermination,
+  type AcpxProcessSystemFixture,
+} from "./process-reaper.test-support.js";
 import {
   makeEmptySessionStore,
   makeRuntime,
@@ -20,11 +23,15 @@ const worker = {
   scope: { kind: "runtime-session" as const, sessionKey },
 };
 
-function pendingSpawn() {
+function pendingSpawn(system?: AcpxProcessSystemFixture) {
   const hook = createDeferred<void>();
-  const fixture = makeRuntime(makeEmptySessionStore(), {
-    processLifecycle: { onSpawned: () => hook.promise },
-  });
+  const fixture = makeRuntime(
+    makeEmptySessionStore(),
+    {
+      processLifecycle: { onSpawned: () => hook.promise },
+    },
+    { openclawProcessCleanup: system },
+  );
   const lifecycle = runtimeProcessLifecycle(fixture.runtime);
   return { ...fixture, hook, lifecycle, spawning: lifecycle.onSpawned(worker) };
 }
@@ -45,59 +52,96 @@ it.each(["exit", "rejection"] as const)(
   },
 );
 
-it.each(["pre-aborted", "cold start"] as const)(
-  "reaps the worker published after a %s abort",
-  async (phase) => {
-    const { runtime, delegate, wrappedStore, spawning, hook } = pendingSpawn();
-    const timers = vi.spyOn(globalThis, "setTimeout");
-    const kill = observeWorkerTermination();
-    const started = createDeferred<void>();
-    const publishRecord = createDeferred<void>();
-    const finished = createDeferred<{ status: "cancelled" }>();
-    vi.spyOn(delegate, "startTurn").mockImplementation((input) => {
-      started.resolve();
-      return makeTurn(input, {
-        promptStarted: publishRecord.promise.then(() =>
-          wrappedStore.save({
-            acpxRecordId: sessionKey,
-            lastRequestId: input.requestId,
-            pid: worker.pid,
-            agentStartedAt: worker.startedAt,
-          }),
-        ),
-        result: finished.promise,
-      });
+it.each([
+  "pre-aborted",
+  "cold start",
+  "wrapped on Darwin",
+  "unavailable inspection",
+  "settled during inspection",
+] as const)("targets only the aborted native worker: %s", async (phase) => {
+  const darwin = phase !== "pre-aborted" && phase !== "cold start";
+  const census = createDeferred<void>();
+  const { runtime, delegate, wrappedStore, spawning, hook } = pendingSpawn(
+    darwin
+      ? {
+          platform: "darwin",
+          listProcesses: async () => {
+            await census.promise;
+            if (phase === "unavailable inspection") {
+              throw new Error("ps unavailable");
+            }
+            return [
+              { pid: worker.pid, ppid: process.pid, command: "node codex-acp-wrapper.mjs" },
+              { pid: 102, ppid: worker.pid, command: "adapter" },
+              { pid: 103, ppid: 102, command: "tool" },
+              { pid: 104, ppid: process.pid, command: "another session" },
+            ];
+          },
+        }
+      : undefined,
+  );
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  const kill = observeWorkerTermination();
+  const started = createDeferred<void>();
+  const publishRecord = createDeferred<void>();
+  const finished = createDeferred<{ status: "cancelled" }>();
+  vi.spyOn(delegate, "startTurn").mockImplementation((input) => {
+    started.resolve();
+    return makeTurn(input, {
+      promptStarted: publishRecord.promise.then(() =>
+        wrappedStore.save({
+          acpxRecordId: sessionKey,
+          lastRequestId: input.requestId,
+          pid: worker.pid,
+          agentStartedAt: worker.startedAt,
+        }),
+      ),
+      result: finished.promise,
     });
-    const controller = new AbortController();
-    if (phase === "pre-aborted") {
-      controller.abort();
-    }
-    const handle = {
-      sessionKey,
-      backend: "acpx",
-      runtimeSessionName: sessionKey,
-      bridgeSession: { native: true, sessionKey },
-    };
-    const turn = runtime.startTurn({
-      handle,
-      requestId: "cold",
-      mode: "prompt",
-      text: "hi",
-      signal: controller.signal,
-    });
-    try {
-      await started.promise;
-      controller.abort();
-      publishRecord.resolve();
-      await turn.promptStarted;
-      const deadline = timers.mock.calls.find(([, ms]) => ms === 10_000)?.[0];
-      assert(typeof deadline === "function", "Missing teardown deadline");
-      deadline();
-      expect(kill).toHaveBeenCalledExactlyOnceWith(worker.pid, { force: true, detached: false });
-    } finally {
-      hook.resolve();
+  });
+  const controller = new AbortController();
+  if (phase === "pre-aborted") {
+    controller.abort();
+  }
+  const handle = {
+    sessionKey,
+    backend: "acpx",
+    runtimeSessionName: sessionKey,
+    bridgeSession: { native: true, sessionKey },
+  };
+  const turn = runtime.startTurn({
+    handle,
+    requestId: "cold",
+    mode: "prompt",
+    text: "hi",
+    signal: controller.signal,
+  });
+  try {
+    await started.promise;
+    controller.abort();
+    publishRecord.resolve();
+    await turn.promptStarted;
+    const deadline = timers.mock.calls.find(([, ms]) => ms === 10_000)?.[0];
+    assert(typeof deadline === "function", "Missing teardown deadline");
+    const stopping = deadline();
+    if (phase === "settled during inspection") {
       finished.resolve({ status: "cancelled" });
-      await Promise.all([spawning, turn.result]);
+      await turn.result;
     }
-  },
-);
+    census.resolve();
+    await stopping;
+    const expected =
+      phase === "settled during inspection"
+        ? []
+        : phase === "wrapped on Darwin"
+          ? [103, 102, worker.pid]
+          : [worker.pid];
+    const signal = phase === "unavailable inspection" ? "SIGTERM" : "SIGKILL";
+    expect(kill.mock.calls).toEqual(expected.map((pid) => [pid, signal, { detached: false }]));
+  } finally {
+    census.resolve();
+    hook.resolve();
+    finished.resolve({ status: "cancelled" });
+    await Promise.all([spawning, turn.result]);
+  }
+});

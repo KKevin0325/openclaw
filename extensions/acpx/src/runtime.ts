@@ -19,7 +19,6 @@ import {
   type AcpRuntimeStatus,
   type AcpRuntimeTurnResult,
 } from "acpx/runtime";
-import { killProcessTree } from "openclaw/plugin-sdk/process-runtime";
 import { redactSensitiveText } from "openclaw/plugin-sdk/security-runtime";
 import { normalizeOptionalLowercaseString as normalizeAgentName } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { sliceUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
@@ -52,6 +51,7 @@ import {
 } from "./process-lease.js";
 import {
   cleanupOpenClawOwnedAcpxPendingLease,
+  forceStopAcpxWorker,
   isOpenClawLeaseAwareAcpxProcessCommand,
   terminateChildAcpxProcessTree,
 } from "./process-reaper.js";
@@ -1164,7 +1164,7 @@ export class AcpxRuntime implements CompleteAcpRuntime {
             const signal = resolveBridgeSession(input.handle)?.native ? input.signal : undefined;
             let deadline: NodeJS.Timeout | undefined;
             const cancelPrompt = () => {
-              deadline = setTimeout(() => {
+              deadline = setTimeout(async () => {
                 const record = generation.records.get(recordId);
                 if (!record?.pid || record.lastRequestId !== input.requestId) {
                   return;
@@ -1172,10 +1172,13 @@ export class AcpxRuntime implements CompleteAcpRuntime {
                 const worker = this.liveWorkers.get(record.pid);
                 if (
                   worker?.scope.kind === "runtime-session" &&
-                  worker.scope.sessionKey === generation.resource &&
+                  worker.scope.sessionKey === request.handle.sessionKey &&
                   worker.startedAt === record.agentStartedAt
                 ) {
-                  killProcessTree(worker.pid, { force: true, detached: false });
+                  await forceStopAcpxWorker(
+                    worker.pid,
+                    () => deadline !== undefined && this.liveWorkers.get(worker.pid) === worker,
+                  );
                 }
               }, ACPX_NATIVE_CANCEL_GRACE_MS);
               deadline.unref();
@@ -1193,6 +1196,7 @@ export class AcpxRuntime implements CompleteAcpRuntime {
             }
             const settle = () => {
               clearTimeout(deadline);
+              deadline = undefined;
               signal?.removeEventListener("abort", cancelPrompt);
               release();
               this.scheduleIdleReap(input.handle, generation);
