@@ -58,6 +58,7 @@ it.each([
   "wrapped on Darwin",
   "unavailable inspection",
   "settled during inspection",
+  "teardown error",
 ] as const)("targets only the aborted native worker: %s", async (phase) => {
   const darwin = phase !== "pre-aborted" && phase !== "cold start";
   const census = createDeferred<void>();
@@ -82,6 +83,7 @@ it.each([
   );
   const timers = vi.spyOn(globalThis, "setTimeout");
   const kill = observeWorkerTermination();
+  const stop = vi.spyOn(await import("./process-reaper.js"), "forceStopAcpxWorker");
   const started = createDeferred<void>();
   const publishRecord = createDeferred<void>();
   const finished = createDeferred<{ status: "cancelled" }>();
@@ -123,13 +125,28 @@ it.each([
     await turn.promptStarted;
     const deadline = timers.mock.calls.find(([, ms]) => ms === 10_000)?.[0];
     assert(typeof deadline === "function", "Missing teardown deadline");
-    const stopping = deadline();
+    if (phase === "teardown error") {
+      const reported = createDeferred<string>();
+      vi.spyOn(await import("openclaw/plugin-sdk/logging-core"), "logError").mockImplementationOnce(
+        reported.resolve,
+      );
+      kill.mockImplementationOnce(() => {
+        throw new Error("signal failed");
+      });
+      deadline();
+      census.resolve();
+      expect(await reported.promise).toContain("signal failed");
+      return;
+    }
+    deadline();
+    const stopping = stop.mock.results[0];
+    assert(stopping?.type === "return", "Missing worker teardown");
     if (phase === "settled during inspection") {
       finished.resolve({ status: "cancelled" });
       await turn.result;
     }
     census.resolve();
-    await stopping;
+    await stopping.value;
     const expected =
       phase === "settled during inspection"
         ? []

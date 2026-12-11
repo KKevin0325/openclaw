@@ -19,6 +19,7 @@ import {
   type AcpRuntimeStatus,
   type AcpRuntimeTurnResult,
 } from "acpx/runtime";
+import { logError } from "openclaw/plugin-sdk/logging-core";
 import { redactSensitiveText } from "openclaw/plugin-sdk/security-runtime";
 import { normalizeOptionalLowercaseString as normalizeAgentName } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { sliceUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
@@ -1164,24 +1165,23 @@ export class AcpxRuntime implements CompleteAcpRuntime {
             const signal = resolveBridgeSession(input.handle)?.native ? input.signal : undefined;
             let deadline: NodeJS.Timeout | undefined;
             const cancelPrompt = () => {
-              deadline = setTimeout(async () => {
+              deadline = setTimeout(() => {
                 const record = generation.records.get(recordId);
-                if (!record?.pid || record.lastRequestId !== input.requestId) {
-                  return;
-                }
-                const worker = this.liveWorkers.get(record.pid);
+                const worker = record?.pid ? this.liveWorkers.get(record.pid) : undefined;
                 if (
                   worker?.scope.kind === "runtime-session" &&
                   worker.scope.sessionKey === request.handle.sessionKey &&
+                  record?.lastRequestId === input.requestId &&
                   worker.startedAt === record.agentStartedAt
                 ) {
-                  await forceStopAcpxWorker(
+                  void forceStopAcpxWorker(
                     worker.pid,
                     () => deadline !== undefined && this.liveWorkers.get(worker.pid) === worker,
+                  ).catch((error: unknown) =>
+                    logError(`acpx: worker ${worker.pid} teardown failed: ${String(error)}`),
                   );
                 }
-              }, ACPX_NATIVE_CANCEL_GRACE_MS);
-              deadline.unref();
+              }, ACPX_NATIVE_CANCEL_GRACE_MS).unref();
               const reason = "native-turn-aborted";
               const cancelled =
                 generation.records.get(recordId)?.lastRequestId === input.requestId
