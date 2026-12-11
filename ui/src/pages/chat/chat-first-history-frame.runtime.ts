@@ -1,11 +1,12 @@
-import type { ChatPaneProps } from "./chat-pane-inputs.ts";
-
-type ChatPaneElement = HTMLElement &
-  Pick<ChatPaneProps, "ownsRouteComposer" | "presented" | "sessionKey">;
+type ChatPaneElement = HTMLElement & {
+  readonly ownsRouteComposer: boolean;
+  readonly presented: boolean;
+  readonly sessionKey: string;
+};
 
 type Source = "saved" | "live" | "unknown" | "mixed";
 
-export function createFirstHistoryFrameProbe(missed: WeakSet<HTMLElement>) {
+export function createFirstHistoryFrameProbe() {
   const sources = new WeakMap<object, Source>();
   type Bubble = { preparation: { message: unknown }; options: { sessionKey?: string } };
   const mounted = new WeakMap<Element, Bubble>();
@@ -74,7 +75,6 @@ export function createFirstHistoryFrameProbe(missed: WeakSet<HTMLElement>) {
       const pane = selected(root);
       if (
         !pane ||
-        missed.has(root) ||
         !pane.sessionKey ||
         observations.get(pane)?.key === pane.sessionKey ||
         scheduled.has(root)
