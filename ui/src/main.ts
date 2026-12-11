@@ -7,6 +7,7 @@ import { initializeControlUiDocumentHead } from "./app/control-ui-document-head.
 import { startEarlyApplicationGateway } from "./app/early-gateway.ts";
 import { openClawIdDocumentConfig } from "./app/openclaw-id-document.ts";
 import { OPENCLAW_ID_CALLBACK_PATH } from "./lib/openclaw-id/callback-contract.ts";
+import { startFirstHistoryFrameProbe } from "./pages/chat/chat-first-history-frame.ts";
 
 // The OpenClaw ID sign-in popup returns to the SPA document; it only hands the
 // code back to the tab that opened it and never starts the application.
@@ -23,6 +24,9 @@ if (
   const initial = prepareApplicationStartup();
   initializeControlUiDocumentHead();
   const early = startEarlyApplicationGateway(initial);
+  if (document.documentElement.hasAttribute("data-openclaw-boot-chat")) {
+    void startFirstHistoryFrameProbe();
+  }
   // Keep transport first; the scoped read and validation overlap the application graph.
   initial.prewarmChatSnapshot();
   // Route hints fetch the renderer while the challenge/signature is pending.

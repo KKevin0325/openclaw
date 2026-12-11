@@ -10,6 +10,7 @@ import { extractText } from "../../lib/chat/message-extract.ts";
 import { normalizeRoleForGrouping } from "../../lib/chat/message-normalizer.ts";
 import { resolveChatAgentId } from "./chat-agent-id.ts";
 import { hasNestedAutomationCreationCall } from "./chat-automation-projection-loader.ts";
+import { firstHistoryFrame } from "./chat-first-history-frame.ts";
 import type { ChatState } from "./chat-state-contract.ts";
 import {
   getChatRunProjection,
@@ -131,6 +132,7 @@ export function applySessionMessagePayload(
       ...(producerRunId ? { runId: producerRunId } : {}),
     },
   };
+  firstHistoryFrame?.record([message], "live");
   const projection = reduceChatSessionProjection(
     state,
     {

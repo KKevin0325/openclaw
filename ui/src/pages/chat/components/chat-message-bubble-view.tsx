@@ -30,6 +30,7 @@ import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 import { ContentPresentation } from "../../../lib/solid/presentation.ts";
 import { assistantMessageIsInterrupted } from "../chat-assistant-reply.ts";
 import "../../../components/solid/person-reference.tsx";
+import { firstHistoryFrame } from "../chat-first-history-frame.ts";
 import { usePanePresentation } from "../chat-pane-presentation.ts";
 import { persistedMessageEntryId } from "../chat-thread-items.ts";
 import { AsyncQuestionSummary } from "./chat-async-question-summary.tsx";
@@ -133,6 +134,7 @@ export function GroupedMessage(props: {
               const entryRef = messageElements?.forKey(initialMessageKey);
               const bindEntry = elementRef((element) => {
                 entryRef?.(element);
+                firstHistoryFrame?.bind(element, props);
                 return () => entryRef?.(undefined);
               });
               return (
