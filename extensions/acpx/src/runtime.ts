@@ -19,6 +19,7 @@ import {
   type AcpRuntimeStatus,
   type AcpRuntimeTurnResult,
 } from "acpx/runtime";
+import { killProcessTree } from "openclaw/plugin-sdk/process-runtime";
 import { redactSensitiveText } from "openclaw/plugin-sdk/security-runtime";
 import { normalizeOptionalLowercaseString as normalizeAgentName } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { sliceUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
@@ -111,6 +112,7 @@ const ACPX_OPENCLAW_TOOLS_MCP_SERVER_NAME = "openclaw-tools";
 const OPENCLAW_TOOLS_MCP_AGENT_SESSION_KEY_ENV = "OPENCLAW_TOOLS_MCP_AGENT_SESSION_KEY";
 const ACPX_IDLE_WORKER_TIMEOUT_MS = 15 * 60_000;
 const ACPX_MAX_IDLE_WORKERS = 4;
+const ACPX_NATIVE_CANCEL_GRACE_MS = 10_000;
 type AcpxHandleOperationSnapshot = Readonly<{
   generation: AcpxGeneration;
   record: AcpLoadedSessionRecord;
@@ -367,6 +369,7 @@ export class AcpxRuntime implements CompleteAcpRuntime {
     string,
     { handle: OpenClawRuntimeHandle; generation: AcpxGeneration; timer: NodeJS.Timeout }
   >();
+  private readonly liveWorkers = new Map<number, AcpProcessStarted>();
   private readonly reapingWorkers = new Map<string, Promise<void>>();
 
   constructor(options: OpenClawAcpxRuntimeOptions, testOptions?: Record<string, unknown>) {
@@ -505,9 +508,15 @@ export class AcpxRuntime implements CompleteAcpRuntime {
             onSpawned: async (process) => {
               await this.recordProcessLaunch(process);
               await options.processLifecycle?.onSpawned?.(process);
+              this.liveWorkers.set(process.pid, process);
             },
             onSpawnFailed: options.processLifecycle?.onSpawnFailed,
-            onExit: options.processLifecycle?.onExit,
+            onExit: (process) => {
+              if (this.liveWorkers.get(process.pid)?.launchId === process.launchId) {
+                this.liveWorkers.delete(process.pid);
+              }
+              return options.processLifecycle?.onExit?.(process);
+            },
           },
         },
         testOptions as BaseAcpxRuntimeTestOptions,
@@ -1132,26 +1141,45 @@ export class AcpxRuntime implements CompleteAcpRuntime {
       return this.sessionScope.run(resolveBridgeSession(input.handle), () =>
         acpxOperationScope.run({ generation }, () =>
           withTurnDiagnostics(command, async () => {
-            const release = this.generationRegistry.retainGenerationOperation(
-              generation,
-              snapshot.record?.acpxRecordId ?? input.handle.acpxRecordId ?? generation.resource,
-            );
+            const recordId =
+              snapshot.record?.acpxRecordId ?? input.handle.acpxRecordId ?? generation.resource;
+            const request = toAcpxResourceInput(input);
+            const turn = delegate.startTurn({ ...request, timeoutMs: 0 });
+            const release = this.generationRegistry.retainGenerationOperation(generation, recordId);
+            const signal = resolveBridgeSession(input.handle)?.native ? input.signal : undefined;
+            let deadline: NodeJS.Timeout | undefined;
+            const cancelPrompt = () => {
+              const record = generation.records.get(recordId);
+              if (!record?.pid || record.lastRequestId !== input.requestId) {
+                return;
+              }
+              void delegate
+                .cancel({ handle: request.handle, reason: "native-turn-aborted" })
+                .catch(() => {});
+              const worker = this.liveWorkers.get(record.pid);
+              if (
+                worker?.scope.kind !== "runtime-session" ||
+                worker.scope.sessionKey !== generation.resource ||
+                worker.startedAt !== record.agentStartedAt
+              ) {
+                return;
+              }
+              deadline = setTimeout(() => {
+                if (this.liveWorkers.get(worker.pid) === worker) {
+                  killProcessTree(worker.pid, { force: true, detached: false });
+                }
+              }, ACPX_NATIVE_CANCEL_GRACE_MS);
+              deadline.unref();
+            };
+            signal?.addEventListener("abort", cancelPrompt, { once: true });
             const settle = () => {
+              clearTimeout(deadline);
+              signal?.removeEventListener("abort", cancelPrompt);
               release();
               this.scheduleIdleReap(input.handle, generation);
             };
-            try {
-              const turn = delegate.startTurn({
-                ...toAcpxResourceInput(input),
-                // OpenClaw owns deadlines; ACPX must not complete partial output.
-                timeoutMs: 0,
-              });
-              void turn.result.then(settle, settle);
-              return { command, turn };
-            } catch (error) {
-              release();
-              throw error;
-            }
+            void turn.result.then(settle, settle);
+            return { command, turn };
           }),
         ),
       );
