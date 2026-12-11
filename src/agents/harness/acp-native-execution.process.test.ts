@@ -14,7 +14,6 @@ import {
   awaitGateBeforeSettlement,
   createDeferred,
   withinTest,
-  withTestTimeout,
 } from "../../../test/helpers/promise.js";
 import { requireAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import type { ModelCompatConfig } from "../../config/types.models.js";
@@ -392,6 +391,7 @@ it.for(["stop", "timeout"] as const)(
           );
           expect(isEmbeddedAgentRunHandleActive(attempt.input.sessionId)).toBe(true);
           const cancelReceipt = path.join(native.peerDirectory, "cancelled");
+          const beforeAbort = timers.mock.calls.length;
           if (cause === "stop") {
             expect(abortEmbeddedAgentRun(attempt.input.sessionId)).toBe(true);
           } else {
@@ -400,11 +400,12 @@ it.for(["stop", "timeout"] as const)(
             expire();
           }
           await withinTest(receipts.waitFor(cancelReceipt, "received"), signal);
-          const result = await withTestTimeout(
-            run,
-            15000,
-            "child received cancel but retained the run",
-          );
+          const deadline = timers.mock.calls
+            .slice(beforeAbort)
+            .find(([, ms]) => ms === 10_000)?.[0];
+          assert(typeof deadline === "function", "Native cancellation deadline was not armed");
+          deadline();
+          const result = await withinTest(run, signal);
           expect(result.terminal.kind).toBe(cause === "stop" ? "aborted" : "timeout");
           expect(isEmbeddedAgentRunHandleActive(attempt.input.sessionId)).toBe(false);
           await withinTest(receipts.waitForExit(cancelReceipt), signal);

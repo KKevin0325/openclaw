@@ -506,15 +506,18 @@ export class AcpxRuntime implements CompleteAcpRuntime {
               await this.recordProcessLaunch(launch);
             },
             onSpawned: async (process) => {
-              await this.recordProcessLaunch(process);
-              await options.processLifecycle?.onSpawned?.(process);
               this.liveWorkers.set(process.pid, process);
+              try {
+                await this.recordProcessLaunch(process);
+                await options.processLifecycle?.onSpawned?.(process);
+              } catch (error) {
+                this.forgetWorker(process);
+                throw error;
+              }
             },
             onSpawnFailed: options.processLifecycle?.onSpawnFailed,
             onExit: (process) => {
-              if (this.liveWorkers.get(process.pid)?.launchId === process.launchId) {
-                this.liveWorkers.delete(process.pid);
-              }
+              this.forgetWorker(process);
               return options.processLifecycle?.onExit?.(process);
             },
           },
@@ -862,6 +865,12 @@ export class AcpxRuntime implements CompleteAcpRuntime {
     return result;
   }
 
+  private forgetWorker(process: AcpProcessStarted): void {
+    if (this.liveWorkers.get(process.pid)?.launchId === process.launchId) {
+      this.liveWorkers.delete(process.pid);
+    }
+  }
+
   private async recordProcessLaunch(process: AcpProcessLaunch | AcpProcessStarted): Promise<void> {
     const command = [process.command, ...process.args];
     const identity = readAcpxProcessLeaseIdentity(command);
@@ -1144,34 +1153,44 @@ export class AcpxRuntime implements CompleteAcpRuntime {
             const recordId =
               snapshot.record?.acpxRecordId ?? input.handle.acpxRecordId ?? generation.resource;
             const request = toAcpxResourceInput(input);
-            const turn = delegate.startTurn({ ...request, timeoutMs: 0 });
             const release = this.generationRegistry.retainGenerationOperation(generation, recordId);
+            let turn: ReturnType<typeof delegate.startTurn>;
+            try {
+              turn = delegate.startTurn({ ...request, timeoutMs: 0 });
+            } catch (error) {
+              release();
+              throw error;
+            }
             const signal = resolveBridgeSession(input.handle)?.native ? input.signal : undefined;
             let deadline: NodeJS.Timeout | undefined;
             const cancelPrompt = () => {
-              const record = generation.records.get(recordId);
-              if (!record?.pid || record.lastRequestId !== input.requestId) {
-                return;
-              }
-              void delegate
-                .cancel({ handle: request.handle, reason: "native-turn-aborted" })
-                .catch(() => {});
-              const worker = this.liveWorkers.get(record.pid);
-              if (
-                worker?.scope.kind !== "runtime-session" ||
-                worker.scope.sessionKey !== generation.resource ||
-                worker.startedAt !== record.agentStartedAt
-              ) {
-                return;
-              }
               deadline = setTimeout(() => {
-                if (this.liveWorkers.get(worker.pid) === worker) {
+                const record = generation.records.get(recordId);
+                if (!record?.pid || record.lastRequestId !== input.requestId) {
+                  return;
+                }
+                const worker = this.liveWorkers.get(record.pid);
+                if (
+                  worker?.scope.kind === "runtime-session" &&
+                  worker.scope.sessionKey === generation.resource &&
+                  worker.startedAt === record.agentStartedAt
+                ) {
                   killProcessTree(worker.pid, { force: true, detached: false });
                 }
               }, ACPX_NATIVE_CANCEL_GRACE_MS);
               deadline.unref();
+              const reason = "native-turn-aborted";
+              const cancelled =
+                generation.records.get(recordId)?.lastRequestId === input.requestId
+                  ? delegate.cancel({ handle: request.handle, reason })
+                  : turn.cancel({ reason });
+              void cancelled.catch(() => {});
             };
-            signal?.addEventListener("abort", cancelPrompt, { once: true });
+            if (signal?.aborted) {
+              cancelPrompt();
+            } else {
+              signal?.addEventListener("abort", cancelPrompt, { once: true });
+            }
             const settle = () => {
               clearTimeout(deadline);
               signal?.removeEventListener("abort", cancelPrompt);
