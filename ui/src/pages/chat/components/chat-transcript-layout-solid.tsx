@@ -9,7 +9,6 @@ import { t } from "../../../lib/reactive/i18n.ts";
 import { listen } from "../../../lib/reactive/listener.ts";
 import { projectOwner } from "../../../lib/reactive/projection.ts";
 import { ContentPresentation } from "../../../lib/solid/presentation.ts";
-import { firstHistoryFrame } from "../chat-first-history-frame.ts";
 import type { AfterCommitEffect } from "../render-lifecycle.ts";
 import {
   createSolidRenderLifecycle,
@@ -321,7 +320,6 @@ export class ChatTranscriptRenderer {
   syncInitialPosition(): void {
     if (this.element && this.accepted) {
       this.element.style.visibility = this.accepted.initialPositionPending() ? "hidden" : "";
-      firstHistoryFrame?.observe(this.element, this.accepted.messageElements.elements);
     }
   }
 

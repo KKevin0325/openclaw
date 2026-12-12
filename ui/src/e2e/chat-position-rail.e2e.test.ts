@@ -3,7 +3,6 @@ import { expect as browserExpect } from "playwright/test";
 import { expect, it } from "vitest";
 import { SIDEBAR_GEOMETRY_COMMIT_EVENT } from "../pages/chat/sidebar-layout.ts";
 import { evaluateControlUiContext } from "../test-helpers/control-ui-e2e-context.ts";
-import { rethrowWithControlUiE2eFailureFacts } from "../test-helpers/control-ui-e2e-diagnostics.ts";
 import {
   controlUiBundledSettingsStorageKey,
   createControlUiMockSameOriginGatewayScript,
@@ -288,59 +287,15 @@ async function trackReader(page: Page) {
         .filter((item) => item.hasAttribute("data-visible"))
         .map((item) => item.getAttribute("data-position-marker-id")),
     );
-  const checkCrossing = async (requestedScrollTop: number, expectedMarker: number) => {
-    await setScrollTop(transcript, requestedScrollTop);
-    try {
-      await expect.poll(currentMarkerIndex).toBe(expectedMarker);
-    } catch (error) {
-      await rethrowWithControlUiE2eFailureFacts(page, error, "postPollCrossingRead", () =>
-        transcript.evaluate(
-          (element, target) => {
-            const midpoint = element.getBoundingClientRect().top + element.clientHeight / 2;
-            const markerIndexes = (state: string) =>
-              [
-                ...element.querySelectorAll<HTMLElement>(`.chat-position-rail__marker${state}`),
-              ].flatMap((mark) => {
-                const match = /^position-rail-(\d{1,3})$/.exec(mark.dataset.positionMarkerId ?? "");
-                return match ? [Number(match[1])] : [];
-              });
-            const current = markerIndexes('[aria-current="true"]');
-            return {
-              postPollCrossing: {
-                ...target,
-                actualScrollTop: element.scrollTop,
-                viewportMidpointY: midpoint,
-                rows: [119, 120, 121].map((index) => {
-                  const row = element
-                    .querySelector(`[data-entry-id="position-rail-${index}"]`)
-                    ?.closest<HTMLElement>(".chat-virtual-row");
-                  const rect = row?.getBoundingClientRect();
-                  return {
-                    index,
-                    renderedIndex:
-                      row?.dataset.index === undefined ? null : Number(row.dataset.index),
-                    prepared: row?.hasAttribute("data-prepared-row") ?? null,
-                    topFromMidpoint: rect ? rect.top - midpoint : null,
-                    bottomFromMidpoint: rect ? rect.bottom - midpoint : null,
-                  };
-                }),
-                current,
-                nowMatchesExpected: current.length === 1 && current[0] === target.expectedMarker,
-                visible: markerIndexes("[data-visible]"),
-              },
-            };
-          },
-          { requestedScrollTop, expectedMarker },
-        ),
-      );
-    }
-  };
-  await checkCrossing(crossingOffset - 2, 120);
+  await setScrollTop(transcript, crossingOffset - 2);
+  await expect.poll(currentMarkerIndex).toBe(120);
   await expect.poll(visibilityMatchesViewport).toBe(true);
   const cohort = await visibleMarkerIds();
-  await checkCrossing(crossingOffset + 2, 121);
+  await setScrollTop(transcript, crossingOffset + 2);
+  await expect.poll(currentMarkerIndex).toBe(121);
   expect(await visibleMarkerIds()).toEqual(cohort);
-  await checkCrossing(crossingOffset - 2, 120);
+  await setScrollTop(transcript, crossingOffset - 2);
+  await expect.poll(currentMarkerIndex).toBe(120);
   expect(await visibleMarkerIds()).toEqual(cohort);
 
   // Wheel exploration stays within the rail and does not snap back to the active mark.

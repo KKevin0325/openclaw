@@ -2,7 +2,6 @@ import { onCleanup } from "solid-js";
 import { useApplication } from "../../lib/reactive/context.ts";
 import { defineSolidBridge, type SolidBridgeElement } from "../../lib/solid-bridge.ts";
 import type { GatewaySpeechPlayback } from "../../lib/speech-playback.ts";
-import { firstHistoryFrame, type HistoryFrameSource } from "./chat-first-history-frame.ts";
 import { registerChatPane } from "./chat-pane-elements.ts";
 import {
   chatPaneProperties,
@@ -35,7 +34,6 @@ export type ChatPaneElement = SolidBridgeElement<ChatPaneProps, PaneMethods> &
     | "runActivity"
     | "composerReady"
   > & {
-    readonly firstHistoryFrame?: HistoryFrameSource;
     readonly composerElement: HTMLTextAreaElement | null;
     readonly headerElement: HTMLElement | null;
   };
@@ -92,7 +90,6 @@ export const ChatPaneView = defineSolidBridge<ChatPaneProps, PaneMethods>(
     ] as const) {
       Object.defineProperty(element, key, { configurable: true, get: () => runtime[key] });
     }
-    firstHistoryFrame?.attach(element);
     Object.defineProperties(element, {
       composerElement: {
         configurable: true,

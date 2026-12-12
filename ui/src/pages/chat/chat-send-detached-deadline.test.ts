@@ -5,8 +5,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { GATEWAY_STARTUP_ADMISSION_WAIT_MS } from "../../../../packages/gateway-protocol/src/startup-unavailable.js";
 import {
   getLatestWebSocket,
-  HealthRespondingWebSocket,
-  type MockWebSocket,
+  MockWebSocket,
   stubWindowGlobals,
   useNodeFakeTimers,
   wsInstances,
@@ -27,7 +26,7 @@ beforeEach(() => {
   const storage = createStorageMock();
   vi.stubGlobal("localStorage", storage);
   stubWindowGlobals(storage);
-  vi.stubGlobal("WebSocket", HealthRespondingWebSocket);
+  vi.stubGlobal("WebSocket", MockWebSocket);
   // Exercise the real browser protocol without unrelated device-signing setup.
   vi.stubGlobal("crypto", { randomUUID });
   wsInstances.length = 0;

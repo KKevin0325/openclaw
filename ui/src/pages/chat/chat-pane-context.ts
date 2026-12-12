@@ -477,9 +477,7 @@ export abstract class ChatPaneContext extends ChatPaneLifecycle {
       state.chatLoading = isChatHistoryLoading(getChatHistoryLoadState(state));
     }
     const resumedHistory =
-      !wasConnected && state.connected
-        ? resumePendingChatHistoryLoad(state, !catalogRouteKey)
-        : undefined;
+      !wasConnected && state.connected ? resumePendingChatHistoryLoad(state) : undefined;
     if (sourceChanged) {
       retireSessionWorkspaceCheckout(state);
     }

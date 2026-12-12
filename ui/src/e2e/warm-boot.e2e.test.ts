@@ -439,18 +439,6 @@ suite.define(() => {
             await page.screenshot({ path: path.join(suite.artifactDir, name) });
           }
         };
-        const firstHistoryFrame = () =>
-          page.evaluate(
-            () =>
-              document.querySelector<HTMLElementTagNameMap["openclaw-chat-pane"]>(
-                "openclaw-chat-pane.chat-pane-cache__pane--active",
-              )?.firstHistoryFrame,
-          );
-        if (profile === "trusted-proxy") {
-          await page.addInitScript(() =>
-            sessionStorage.setItem("openclaw.inspectFirstHistoryFrame", "1"),
-          );
-        }
         const timestamp = Date.now();
         const imported = profile === "imported";
         const shortTail = profile === "short-tail";
@@ -595,9 +583,6 @@ suite.define(() => {
         await gateway.waitForRequest("connect");
         await page.locator(".chat-pane__connection-state", { hasText: /^Connecting…$/u }).waitFor();
         await capture("cold-connecting.png");
-        if (profile === "trusted-proxy") {
-          expect(await firstHistoryFrame()).toBeUndefined();
-        }
         await gateway.resolveDeferred("connect");
         const sidebar = page.locator("openclaw-app-sidebar");
         const transcript = page.locator(".chat-thread-inner");
@@ -608,9 +593,6 @@ suite.define(() => {
           await page
             .locator(".agent-chat__composer-combobox textarea")
             .fill("A draft before reconnect");
-        }
-        if (profile === "trusted-proxy") {
-          await expect.poll(firstHistoryFrame).toBe("live");
         }
         await waitForPersistedWarmState(page);
         const hello: unknown = await page.evaluate(() =>
@@ -761,7 +743,6 @@ suite.define(() => {
         expect(await gateway.getRequests("sessions.list")).toEqual([]);
         expect(await gateway.getRequests("chat.startup")).toEqual([]);
         if (profile === "trusted-proxy") {
-          await expect.poll(firstHistoryFrame).toBe("saved");
           await capture("bootstrap-before-hello.png");
           expect(bootstrapRequests).toBe(0);
           await sidebar.getByRole("button", { name: /^Observatory ·/u }).waitFor();
@@ -906,9 +887,6 @@ suite.define(() => {
               JSON.parse(sessionStorage.getItem("openclaw.identity-proof.placeholders") ?? "null"),
             ),
           ).toEqual(["Message Observatory"]);
-        }
-        if (profile === "trusted-proxy") {
-          expect(await firstHistoryFrame()).toBe("saved");
         }
         await capture(`warm-${profile}-after-hello.png`);
         if (profile === "large" || shortTail || imported) {

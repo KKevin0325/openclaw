@@ -109,16 +109,6 @@
           clawdash: "dash:light",
           system: "claw:system",
         };
-        if (bootRoute === "chat") {
-          try {
-            if (sessionStorage.getItem("openclaw.inspectFirstHistoryFrame") === "1") {
-              var historyFrameAsset = null;
-              if (historyFrameAsset)
-                import(location.origin + bootBase + "/" + historyFrameAsset).catch(function () {});
-              else document.documentElement.setAttribute("data-openclaw-inspect-history", "");
-            }
-          } catch (e) {}
-        }
         var s;
         try {
           var keys = Object.keys(localStorage);
