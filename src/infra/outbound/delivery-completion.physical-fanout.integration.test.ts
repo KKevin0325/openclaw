@@ -4,7 +4,10 @@ import { chunkText } from "../../auto-reply/chunk.js";
 import { resolvePendingFinalDeliveryCompletion } from "../../auto-reply/reply/pending-final-delivery.js";
 import { loadSessionEntry } from "../../config/sessions/session-accessor.js";
 import type { OutboundDeliveryResult } from "./deliver-types.js";
-import { matrixOutboundForQueueTest } from "./deliver.queue-integration.test-support.js";
+import {
+  drainMatrixReconnect,
+  matrixOutboundForQueueTest,
+} from "./deliver.queue-integration.test-support.js";
 import {
   installRecoveryHooks,
   markFinal,
@@ -82,7 +85,6 @@ it.each(
           await params.onDeliveryResult?.(result);
         },
       });
-    const recover = () => fixtures.recover(runDelivery);
     await fixtures.deliverPendingFinal(mode, context, payloads, completion, runDelivery);
     const receipt = loadSessionEntry(scope)?.pendingFinalDelivery?.deliveries?.[0]?.receipt;
     if (disposition === "complete") {
@@ -98,7 +100,7 @@ it.each(
         disposition.endsWith("first") ? "second-id" : "first-id",
       ]);
     }
-    await recover();
+    await drainMatrixReconnect({ deliver: runDelivery, stateDir: tmpDir });
     expect(send).toHaveBeenCalledTimes(2);
     expect(await loadPendingDeliveries(tmpDir)).toEqual([]);
   },
