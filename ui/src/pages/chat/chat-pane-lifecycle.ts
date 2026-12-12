@@ -376,11 +376,8 @@ export abstract class ChatPaneLifecycle extends ChatPaneSessionObservation {
       if (pageState.chatMetadataIsPresented?.()) {
         this.resumeTranscriptReads();
         void refreshChatMetadata(pageState);
-        const row = selectedChatSessionRow(pageState);
-        if (!this.resumeDeferredSessionHydration()) {
-          this.catchUpPresentedRun(pageState, row);
-        }
-        this.markSessionRead(row);
+        this.resumeDeferredSessionHydration();
+        this.markSessionRead(selectedChatSessionRow(pageState));
       } else {
         this.retireTranscriptReads(true);
       }

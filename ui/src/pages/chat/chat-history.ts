@@ -223,7 +223,6 @@ export async function loadChatHistory(
 
 export function resumePendingChatHistoryLoad(
   state: ChatHistoryHost,
-  startup = false,
 ): Promise<ObservedChatHistoryResult | undefined> | undefined {
   const load = getChatHistoryLoadState(state);
   if (
@@ -231,7 +230,7 @@ export function resumePendingChatHistoryLoad(
     load.phase === "pending-presentation" ||
     (load.phase === "failed" && load.retryable)
   ) {
-    return loadChatHistory(state, { startup: startup || load.startup, deferBranches: true });
+    return loadChatHistory(state, { startup: load.startup, deferBranches: true });
   }
   return undefined;
 }

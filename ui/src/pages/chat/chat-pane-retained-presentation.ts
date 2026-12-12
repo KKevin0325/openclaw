@@ -562,21 +562,6 @@ export abstract class ChatPaneRetainedPresentation extends ChatPaneBoard {
     this.transcriptAnnouncement?.setAttribute("aria-live", active ? "polite" : "off");
   }
 
-  protected catchUpPresentedRun(
-    state: ChatPageHost,
-    row: ReturnType<typeof selectedChatSessionRow>,
-  ): void {
-    if (
-      state.connected &&
-      this.resolveChatReadTarget() &&
-      (state.chatRunId ||
-        row?.hasActiveRun ||
-        (row?.lastRunId && row.lastRunId !== getAcceptedChatHistorySession(state)?.lastRunId))
-    ) {
-      void loadChatHistory(state, { deferBranches: true });
-    }
-  }
-
   protected override presentedChanged(presented: boolean): void {
     if (!presented) {
       // The hidden frame is parked; retire feedback without releasing its admitted publication.
@@ -612,7 +597,17 @@ export abstract class ChatPaneRetainedPresentation extends ChatPaneBoard {
       if (state && !deferredHydrationActive) {
         const row = selectedChatSessionRow(state);
         this.markSessionRead(row);
-        this.catchUpPresentedRun(state, row);
+        if (
+          state.connected &&
+          this.resolveChatReadTarget() &&
+          (state.chatRunId ||
+            row?.hasActiveRun ||
+            (row?.lastRunId && row.lastRunId !== getAcceptedChatHistorySession(state)?.lastRunId))
+        ) {
+          // A roster update can settle a hidden run without delivering its final message.
+          // Keep the retained transcript visible while catching up with that run.
+          void loadChatHistory(state, { deferBranches: true });
+        }
         if (
           !areUiSessionKeysEquivalent(state.chatBranchesSessionKey, state.sessionKey) ||
           state.chatBranchesConnectionEpoch !== state.connectionEpoch
